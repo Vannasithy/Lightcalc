@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lighting layout designer</title>
+<meta name="claude:search" content="A lighting layout designer that runs in the browser. Draw or type rooms and lux zones, place light fixtures by hand or let auto-layout fill a room to a lux target, edit fixture specs in a catalogue, and see a false-colour lux map with average, minimum, uniformity and a verdict per zone, plus fixture count, power and cost. Similar to a simple DIALux or Relux point-by-point calculator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineer's lighting design tool, dense and exact
+   IDEA a lighting layout drawing on a drafting table, with the calc sheet pinned beside it
+   PICTURE the live plan: rooms, zones, every fixture, false-colour lux map, verdict tags on each room
+   COLOUR aluminium ground, black ink, orange pointer for selection and tools; lux ramp navy to warm white
+   TYPE Geist 500 + Geist
+   LAYOUT laptop: toolbar, plan left, inspector right, results below; phone: toolbar, plan, inspector, results */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1d1f22);--ink:light-dark(#111214,#ececee);--mute:light-dark(#5b5f66,#a2a6ad);--line:light-dark(#c9cbcf,#33363b);--acc:#ff4f00;--ok:light-dark(#0b7a44,#43c78a);--bad:light-dark(#c2261a,#ff7a6b);--warn:light-dark(#9a6200,#f0b54a);--info:light-dark(#1d5fb8,#7fb0ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(14px,2.4vw,28px) max(3vw,16px)}
+.wrap{max-width:1440px;margin:0 auto}
+h1{font-size:clamp(26px,3.4vw,38px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:500}
+h2{font-size:17px;margin:0 0 8px;font-weight:500}
+h3{font-size:14px;margin:12px 0 4px;font-weight:700}
+.top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end;justify-content:space-between}
+.pname{font:inherit;font-size:15px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--mute);padding:2px 0;width:min(420px,100%)}
+.bar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:12px;padding:6px;background:var(--panel);border:1px solid var(--line)}
+.bar .sep{width:1px;height:28px;background:var(--line);margin:0 4px}
+.tb{font:inherit;font-size:14px;min-height:40px;padding:0 11px;border:1px solid transparent;background:transparent;color:var(--ink);cursor:pointer;border-radius:3px;white-space:nowrap}
+.tb:hover{border-color:var(--line)}
+.tb[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tb.acc{background:var(--acc);color:#fff}
+.tb:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start;margin-top:12px}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}}
+.fig{position:relative;height:min(74vh,760px);min-height:380px;background:var(--panel);border:1px solid var(--line);touch-action:none}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+#tip{position:absolute;pointer-events:none;background:#111214;color:#fff;font-size:13px;padding:4px 8px;border-radius:3px;white-space:nowrap;display:none;z-index:2}
+#hint{position:absolute;left:8px;bottom:8px;font-size:13px;background:color-mix(in srgb,var(--panel) 88%,transparent);padding:3px 8px;border-radius:3px;color:var(--mute);max-width:calc(100% - 16px)}
+.legend{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:var(--mute);flex-wrap:wrap}
+.ramp{height:10px;border:1px solid var(--line)}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.side{display:grid;gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);padding:12px 14px}
+.f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px}
+.f label{display:grid;gap:2px;font-size:13px;color:var(--mute)}
+.f .w2{grid-column:1/-1}
+input,select,textarea{font:inherit;font-size:16px;padding:5px 7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:3px;min-height:38px;width:100%}
+input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--acc)}
+input[type=file]{font-size:14px;padding:4px}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink)!important;grid-template-columns:none!important}
+.btn{font:inherit;font-size:14px;min-height:40px;padding:0 13px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;border-radius:3px}
+.btn.g{background:transparent;color:var(--ink)}
+.btn.d{background:transparent;color:var(--bad);border-color:var(--bad)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:-4px 0 10px;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:14px;border:0;background:transparent;color:var(--mute);padding:8px 10px;cursor:pointer;border-bottom:2px solid transparent;min-height:40px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.kpi{background:var(--panel);padding:8px 12px}
+.kpi b{display:block;font-size:22px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--mute)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-weight:500;color:var(--mute);font-size:13px}
+tr.tot td{font-weight:700;border-top:1.5px solid var(--ink)}
+.v{display:inline-block;padding:1px 7px;border-radius:9px;font-size:13px;font-weight:500}
+.v.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.v.dark{color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent)}
+.v.patchy{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.v.more{color:var(--info);background:color-mix(in srgb,var(--info) 14%,transparent)}
+.cat td{padding:3px 3px}.cat input{min-height:32px;font-size:14px;padding:3px 5px}
+.cat input.n{width:4.6em}.cat input.nm{width:11em}
+.sw{display:inline-block;width:12px;height:12px;border-radius:50%;border:1.5px solid #000;vertical-align:-1px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px}
+@media(max-width:980px){.grid2{grid-template-columns:minmax(0,1fr)}}
+ul{margin:0;padding-left:18px}li{margin:3px 0}
+.flag{font-size:13px;padding:6px 10px;border-left:3px solid var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent);margin-top:8px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:5px 4px}.tb{padding:0 8px}}
+</style>
+</head>
+<body>
+<div class="band" style="padding-bottom:0"><div class="wrap">
+<div class="top"><div style="flex:1 1 300px"><h1>Lighting layout designer</h1><input class="pname" id="pname" aria-label="Project name"></div>
+<div class="kpis" id="kpis" style="flex:1 1 520px"></div></div>
+<div class="bar" role="toolbar" aria-label="Tools">
+<button class="tb" data-mode="sel" title="Select, move, resize (V)">Select</button>
+<button class="tb" data-mode="room" title="Drag to draw a room (R)">Room</button>
+<button class="tb" data-mode="zr" title="Drag to draw a rectangular zone (Z)">Zone ▭</button>
+<button class="tb" data-mode="zc" title="Drag from the centre to draw a round zone, e.g. around a door (C)">Zone ◯</button>
+<button class="tb" data-mode="light" title="Click to place a light (L)">Light</button>
+<span class="sep"></span>
+<label style="font-size:13px;color:var(--mute);display:flex;gap:4px;align-items:center">Type<select id="curT" style="width:auto;min-height:36px;font-size:14px"></select></label>
+<span class="sep"></span>
+<button class="tb" id="undo" title="Undo (Ctrl+Z)">Undo</button><button class="tb" id="redo" title="Redo (Ctrl+Y)">Redo</button>
+<button class="tb" id="del" title="Delete selected (Del)">Delete</button>
+<span class="sep"></span>
+<button class="tb" id="zin" aria-label="Zoom in">+</button><button class="tb" id="zout" aria-label="Zoom out">−</button><button class="tb" id="fitv">Fit</button>
+<span class="sep"></span>
+<select id="autoT" aria-label="Fixture for auto layout" style="width:auto;min-height:36px;font-size:14px"></select><button class="tb acc" id="autoAll" title="Auto-layout every room, then every zone">Auto layout all</button>
+</div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap main">
+<div>
+<div class="fig" id="fig"><canvas id="cv"></canvas><div id="tip"></div><div id="hint"></div></div>
+<div class="legend"><span>Lux on work plane</span><div style="flex:1 1 260px"><div class="ramp" id="ramp"></div><div class="ticks" id="ticks"></div></div>
+<label class="chk"><input type="checkbox" id="vH" checked>Lux map</label><label class="chk"><input type="checkbox" id="vG" checked>Grid</label><label class="chk"><input type="checkbox" id="snap" checked>Snap 0.5 m</label></div>
+</div>
+
+<div class="side">
+<div class="panel"><div class="tabs" role="tablist" id="tabs"><button data-t="ins" aria-selected="true">Selected</button><button data-t="add">Add by size</button><button data-t="cat">Fixtures</button><button data-t="prj">Project</button></div>
+<div id="t-ins"></div>
+<div id="t-add" hidden>
+<h2>Add a room by size</h2>
+<div class="f"><label class="w2">Name<input id="aN" value="Room"></label><label>Width X (m)<input type="number" id="aW" value="20" step="any"></label><label>Length Y (m)<input type="number" id="aL" value="12" step="any"></label><label>Left X (m)<input type="number" id="aX" value="0" step="any"></label><label>Top Y (m)<input type="number" id="aY" value="0" step="any"></label><label>Mounting height (m)<input type="number" id="aH" value="3" step="any"></label><label>Work plane (m)<input type="number" id="aP" value="0.75" step="any"></label><label class="w2">Use<select id="aT"></select></label></div>
+<div class="row"><button class="btn" id="aGo">Add room</button></div>
+<p class="note">Or pick Room in the toolbar and drag on the plan. Load a plan image under Project to trace over a drawing.</p>
+</div>
+<div id="t-cat" hidden>
+<h2>Fixture catalogue</h2>
+<div class="scroll"><table class="cat"><thead><tr><th>Name</th><th>W</th><th>lm</th><th>Beam°</th><th>Supply $</th><th>Install $</th><th>Mount from m</th><th>to m</th><th></th></tr></thead><tbody id="catB"></tbody></table></div>
+<div class="row"><button class="btn g" id="catAdd">Add custom fixture</button></div>
+<p class="note">BOQ R4 items carry the tender rates. Other prices are samples: replace with supplier quotes. Beam angle is where intensity falls to half; it sets the light spread. Mount from/to is the height range where "Auto, cheapest" may choose the fixture.</p>
+</div>
+<div id="t-prj" hidden>
+<h2>Start from</h2>
+<div class="row" style="margin-top:0"><select id="preset" style="flex:1"><option value="svp">Sovanna Phum B1 + B2, tender layout</option><option value="office">Sample office, empty, run Auto layout</option><option value="blank">Blank project</option></select><button class="btn" id="loadP">Load</button></div>
+<h3>Plan image to trace</h3>
+<input type="file" id="bgF" accept="image/png,image/jpeg,image/webp">
+<div class="f" style="margin-top:6px"><label>Image width (m)<input type="number" id="bgW" step="any"></label><label>Opacity<input type="number" id="bgO" min="0.1" max="1" step="0.1"></label><label>Left X (m)<input type="number" id="bgX" step="any"></label><label>Top Y (m)<input type="number" id="bgY" step="any"></label></div>
+<div class="row"><button class="btn g" id="bgRm">Remove image</button></div>
+<h3>Calculation</h3>
+<div class="f"><label>Light loss factor<input type="number" id="sL" step="0.05" min="0.3" max="1"></label><label>Optimise for<select id="sO"><option value="cost">Lowest cost</option><option value="power">Lowest power</option></select></label><label>Hours per day<input type="number" id="sHr" step="1"></label><label>Days per year<input type="number" id="sD" step="1"></label><label>Tariff $/kWh<input type="number" id="sT" step="0.01"></label><label class="chk" style="margin-top:18px"><input type="checkbox" id="sDim">Dim to target</label></div>
+<h3>Save and share</h3>
+<div class="row" style="margin-top:0"><button class="btn g" id="exp">Copy project as text</button><button class="btn g" id="imp">Load from text</button></div>
+<textarea id="io" rows="3" placeholder="Paste project text here, then Load from text" style="margin-top:6px;font-size:13px"></textarea>
+<p class="note" id="iom">Your work saves in this browser automatically. Copy the project text to keep it or send it to a colleague.</p>
+</div>
+</div>
+</div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap grid2">
+<div><h2>Lux check by room and zone</h2><div class="scroll"><table id="rt"></table></div>
+<p class="note">Too dark: average below target. Patchy: uniformity (min ÷ average) below the required value. More than needed: average over 130% of target, so fixtures and energy are wasted. Targets are typical EN 12464-1 values for the chosen use. Minimum skips a border strip along the walls (half the mounting height, at most 10% of the room width), because wall reflections are not modelled.</p></div>
+<div><h2>Fixtures, power and cost</h2><div class="scroll"><table id="bt"></table></div>
+<div class="row"><button class="btn g" id="cpB">Copy BOQ lines for Excel</button><span class="note" id="cpm" style="margin:0"></span></div></div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+<h2>How it works</h2>
+<ul class="note" style="font-size:14px">
+<li>Draw rooms, then zones inside them that need a different lux (a machine line, the area around a door). A zone's target replaces the room's target where they overlap.</li>
+<li>Auto layout puts an even grid of the chosen fixture in a room or zone, adding fixtures until the average meets the target and uniformity meets the minimum. Pick "Auto, cheapest" as the type to let it choose the fixture too. Run rooms first, then zones.</li>
+<li>Manual: place lights with the Light tool, drag them, change type or output in the Selected tab, or put a fixed rows × columns grid in a room.</li>
+<li>Calculation is direct light only, point by point, with a smooth beam shape from the beam angle, times the light loss factor. Wall and ceiling reflections are ignored, so small rooms with light walls read 10 to 30% low. Rooms with walls block light; untick Walls to let light pass between rooms, as in an open twin-roof shed. Confirm final designs in DIALux or Relux.</li>
+</ul>
+</div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+const TASKS=[['Custom',0,0],['Storage, stockroom',100,.4],['Warehouse aisles, manned',150,.4],['Loading bay, truck entrance',150,.4],['Dispatch, packing, handling',300,.6],['Processing, occasional manual work',150,.4],['Processing, constantly manned',300,.6],['Workshop, general machining',300,.6],['Office, writing and computer work',500,.6],['Meeting room',500,.6],['Laboratory',500,.6],['Canteen',200,.4],['Toilets, locker room',200,.4],['Corridor',100,.4],['Switchgear, plant room',200,.4],['Indoor car park, lanes',75,.4]];
+const COLS=['#ffffff','#ff4f00','#7aa7ff','#c3002f','#59d18c','#ffd23f','#c58cff','#3fd6e0','#ff8fb8','#9aa0a6'];
+const DEFCAT=()=>[
+ {id:'c1',n:'LED High-Bay 150W, 17250 lm, IP65 (BOQ R4)',w:150,lm:17250,b:90,s:75,i:14.96,h0:5,h1:14},
+ {id:'c2',n:'LED High-Bay 200W, 21400 lm, IP65 (BOQ R4)',w:200,lm:21400,b:90,s:95,i:18.92,h0:5,h1:14},
+ {id:'c3',n:'LED High-Bay 100W, 12000 lm (sample)',w:100,lm:12000,b:90,s:55,i:14.96,h0:4,h1:12},
+ {id:'c4',n:'LED High-Bay 240W, 26400 lm (sample)',w:240,lm:26400,b:90,s:120,i:18.92,h0:6,h1:16},
+ {id:'c5',n:'LED panel 600x600 36W, 3600 lm (sample)',w:36,lm:3600,b:110,s:18,i:6,h0:2.4,h1:4},
+ {id:'c6',n:'LED batten 1200mm 18W, 2000 lm (sample)',w:18,lm:2000,b:120,s:8,i:5,h0:2.4,h1:5},
+ {id:'c7',n:'LED downlight 12W, 1100 lm (sample)',w:12,lm:1100,b:90,s:6,i:4,h0:2.4,h1:4},
+ {id:'c8',n:'LED floodlight 100W, 12000 lm, outdoor pole (sample)',w:100,lm:12000,b:60,s:65,i:15,h0:6,h1:20}];
+const SET=()=>({llf:.7,opt:'cost',hrs:12,days:312,tar:.15,dim:false});
+const room=(n,x,y,w,h,mh,wp,lx,uo,task,walls=true)=>({id:uid(),n,x,y,w,h,mh,wp,lx,uo,task,walls});
+const presets={
+ blank:()=>({name:'New project',rooms:[],zones:[],lights:[],cat:DEFCAT(),set:SET()}),
+ office:()=>({name:'Sample office',rooms:[room('Open office',0,0,20,12,2.8,.75,500,.6,'Office, writing and computer work'),room('Meeting room',20,0,8,6,2.8,.75,500,.6,'Meeting room'),room('Corridor',20,6,8,6,2.8,0,100,.4,'Corridor')],zones:[],lights:[],cat:DEFCAT(),set:SET(),auto:1}),
+ svp:()=>{const p={name:'Sovanna Phum warehouse B1 + B2 (tender layout, LV-A1-01)',rooms:[room('Building 1',0,0,80,160,10.5,0,150,.4,'Warehouse aisles, manned',false),room('Building 2',80,0,60,160,10.5,0,150,.4,'Warehouse aisles, manned',false)],
+  zones:[{id:uid(),n:'Bulk blending',k:'r',x:3,y:21,w:14,h:70,lx:300,uo:.4,task:'Custom'},{id:uid(),n:'Granulation line',k:'r',x:98,y:2,w:40,h:90,lx:300,uo:.4,task:'Custom'}].concat([['E1 entrance',0,12],['E2 entrance',0,122],['Gate 5',45.4,160],['Gate 6',65,160],['Gate 8',91.4,160],['Gate 9',123,160]].map(e=>({id:uid(),n:e[0],k:'c',x:e[1],y:e[2],r:30,lx:300,uo:.4,task:'Custom'}))),lights:[],cat:DEFCAT(),set:SET()};
+  for(let j=0;j<20;j++)for(let i=0;i<28;i++){const hi=(i<4&&j>=2&&j<=11)||(i>=19&&j<=11);p.lights.push({id:uid(),x:2.5+5*i,y:4+8*j,t:hi?'c2':'c1',o:100})}return p}};
+let P,SEL=null,MODE='sel',HIST=[],FUT=[],BG=null,BGI=null;
+const load=()=>{try{const s=JSON.parse(localStorage.getItem('lightDesigner1')||'null');if(s&&s.rooms){P=s;P.set=Object.assign(SET(),P.set||{});return true}}catch(e){}return false};
+const save=()=>{try{localStorage.setItem('lightDesigner1',JSON.stringify(P))}catch(e){}try{if(BG)localStorage.setItem('lightDesignerBg',JSON.stringify(BG));else localStorage.removeItem('lightDesignerBg')}catch(e){$('iom').textContent='Plan image is too large to keep in this browser; reload it next time.'}};
+const commit=()=>{HIST.push(JSON.stringify(P));if(HIST.length>60)HIST.shift();FUT=[]};
+const catOf=id=>P.cat.find(c=>c.id===id)||P.cat[0];
+const colOf=id=>COLS[Math.max(0,P.cat.findIndex(c=>c.id===id))%COLS.length];
+/* ---------- calculation ---------- */
+const inZ=(z,x,y)=>z.k==='c'?(x-z.x)**2+(y-z.y)**2<=z.r*z.r:x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h;
+const roomAt=(x,y)=>{let best=null;for(const r of P.rooms)if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h&&(!best||r.w*r.h<best.w*best.h))best=r;return best};
+const grpOf=r=>r?(r.walls?r.id:'open'):'out';
+const TBL={};
+const table=(c,h)=>{const key=c.id+'|'+c.b+'|'+h.toFixed(2);if(TBL[key])return TBL[key];const m=Math.max(.3,Math.log(.5)/Math.log(Math.cos(Math.min(170,c.b)/2*Math.PI/180))),k=(m+1)/(2*Math.PI),hp=h**(m+1),ex=(m+3)/2,R=Math.min(80,Math.max(6,h*7)),st=.05,n=Math.ceil(R/st)+1,t=new Float32Array(n);
+ for(let q=0;q<n;q++){const r=q*st;t[q]=k*hp/(r*r+h*h)**ex}return TBL[key]={t,st,R}};
+const hOf=(r)=>Math.max(.5,(r?r.mh:6)-(r?r.wp:0));
+const contrib=(L,pts,E)=>{const r=roomAt(L.x,L.y),g=grpOf(r),c=catOf(L.t),T=table(c,hOf(r)),f=c.lm*L.o/100*P.set.llf;
+ for(let q=0;q<pts.n;q++){if(pts.g[q]!==g)continue;const dx=pts.x[q]-L.x,dy=pts.y[q]-L.y,d=Math.sqrt(dx*dx+dy*dy);if(d>=T.R)continue;E[q]+=f*T.t[(d/T.st)|0]}};
+let GR=null,RES=null;
+const bounds=()=>{let a=[1e9,1e9,-1e9,-1e9];const add=(x0,y0,x1,y1)=>{a=[Math.min(a[0],x0),Math.min(a[1],y0),Math.max(a[2],x1),Math.max(a[3],y1)]};P.rooms.forEach(r=>add(r.x,r.y,r.x+r.w,r.y+r.h));P.zones.forEach(z=>z.k==='c'?add(z.x-z.r,z.y-z.r,z.x+z.r,z.y+z.r):add(z.x,z.y,z.x+z.w,z.y+z.h));P.lights.forEach(l=>add(l.x-1,l.y-1,l.x+1,l.y+1));return a[0]>a[2]?null:a};
+const compute=()=>{const b=P.rooms.length?(()=>{let a=[1e9,1e9,-1e9,-1e9];P.rooms.forEach(r=>a=[Math.min(a[0],r.x),Math.min(a[1],r.y),Math.max(a[2],r.x+r.w),Math.max(a[3],r.y+r.h)]);return a})():null;
+ if(!b){GR=null;RES=null;return}const W=b[2]-b[0],H=b[3]-b[1],cs=Math.max(.1,Math.max(W,H)/230),nx=Math.max(1,Math.ceil(W/cs)),ny=Math.max(1,Math.ceil(H/cs)),n=nx*ny;
+ const pts={n,x:new Float32Array(n),y:new Float32Array(n),g:new Array(n),r:new Array(n)};
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const q=j*nx+i,x=b[0]+(i+.5)*cs,y=b[1]+(j+.5)*cs,r=roomAt(x,y);pts.x[q]=x;pts.y[q]=y;pts.r[q]=r;pts.g[q]=r?grpOf(r):null}
+ const E=new Float32Array(n);P.lights.forEach(L=>contrib(L,pts,E));GR={b,cs,nx,ny,E,pts};RES=stats(pts,E)};
+const band=r=>Math.max(.5,Math.min(.1*Math.min(r.w,r.h),.5*hOf(r)));
+const owner=(x,y,r)=>{let z=null;for(const k of P.zones)if(inZ(k,x,y)&&(!z||k.lx>z.lx))z=k;return z};
+const stats=(pts,E)=>{const acc=new Map();const get=(o)=>{if(!acc.has(o))acc.set(o,{s:0,c:0,mn:1e9});return acc.get(o)};
+ for(let q=0;q<pts.n;q++){const r=pts.r[q];if(!r)continue;const x=pts.x[q],y=pts.y[q],z=owner(x,y,r),a=get(z||r);a.s+=E[q];a.c++;const bd=band(r);if(x-r.x>bd&&r.x+r.w-x>bd&&y-r.y>bd&&r.y+r.h-y>bd&&E[q]<a.mn)a.mn=E[q]}
+ const out=[];const push=(o,kind)=>{const a=acc.get(o)||{s:0,c:0,mn:0},cs2=GR?GR.cs**2:0,avg=a.c?a.s/a.c:0,mn=a.mn>=1e9?0:a.mn,u=avg?mn/avg:0;let v='ok',vt='OK';if(!a.c){v='';vt='No area'}else if(avg<o.lx*.95){v='dark';vt='Too dark'}else if(u<o.uo){v='patchy';vt='Patchy'}else if(avg>o.lx*1.3){v='more';vt='More than needed'}out.push({o,kind,area:a.c*cs2,avg,mn,u,v,vt})};
+ P.rooms.forEach(r=>push(r,'room'));P.zones.forEach(z=>push(z,'zone'));return out};
+/* ---------- auto layout ---------- */
+const zbb=z=>z.k==='c'?[z.x-z.r,z.y-z.r,z.x+z.r,z.y+z.r]:[z.x,z.y,z.x+z.w,z.y+z.h];
+const ovl=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+const cluster=z=>{const out=[z];let grow=true;while(grow){grow=false;for(const k of P.zones)if(!out.includes(k)&&Math.abs(k.lx-z.lx)<1&&out.some(o=>ovl(zbb(o),zbb(k)))){out.push(k);grow=true}}return out};
+const autoArea=(o,isRoom,typeSel)=>{const zs=isRoom?[]:cluster(o),lx=isRoom?o.lx:Math.max(...zs.map(z=>z.lx)),uo=isRoom?o.uo:Math.max(...zs.map(z=>z.uo)),name=isRoom?o.n:zs.map(z=>z.n).join(' + ');
+ let bb=isRoom?[o.x,o.y,o.x+o.w,o.y+o.h]:zs.map(zbb).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
+ if(!isRoom){const rs=P.rooms.filter(r=>ovl([r.x,r.y,r.x+r.w,r.y+r.h],bb));if(rs.length){const u=rs.map(r=>[r.x,r.y,r.x+r.w,r.y+r.h]).reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);bb=[Math.max(bb[0],u[0]),Math.max(bb[1],u[1]),Math.min(bb[2],u[2]),Math.min(bb[3],u[3])]}}
+ const inside=(x,y)=>{const r=roomAt(x,y);if(!r)return false;return isRoom?r===o:zs.some(z=>inZ(z,x,y))};
+ const bw=bb[2]-bb[0],bh=bb[3]-bb[1];if(!(bw>0&&bh>0))return{ok:false,msg:name+': no floor area to light.'};
+ const cs=Math.max(.25,Math.max(bw,bh)/45),X=[],Y=[],G=[],M=[],ZM=[];
+ const mk=strict=>{X.length=Y.length=G.length=M.length=ZM.length=0;for(let y=bb[1]+cs/2;y<bb[3];y+=cs)for(let x=bb[0]+cs/2;x<bb[2];x+=cs){if(!inside(x,y))continue;const r=roomAt(x,y);if(isRoom&&strict&&owner(x,y,r))continue;let zm=0;zs.forEach((z,k)=>{if(inZ(z,x,y))zm|=1<<k});ZM.push(zm);X.push(x);Y.push(y);G.push(grpOf(r));const bd=band(r);M.push(x-r.x>bd&&r.x+r.w-x>bd&&y-r.y>bd&&r.y+r.h-y>bd)}};
+ mk(true);if(!X.length)mk(false);if(!X.length)return{ok:false,msg:name+': no floor area to light.'};
+ const pts={n:X.length,x:Float32Array.from(X),y:Float32Array.from(Y),g:G.slice(),m:M.slice()},A=pts.n*cs*cs;
+ const keep=P.lights.filter(L=>!inside(L.x,L.y)),base=new Float32Array(pts.n);keep.forEach(L=>contrib(L,pts,base));
+ const mhR=(isRoom?o:roomAt((bb[0]+bb[2])/2,(bb[1]+bb[3])/2)||P.rooms.find(r=>ovl([r.x,r.y,r.x+r.w,r.y+r.h],bb))||{mh:6}).mh,fitH=P.cat.filter(c=>mhR>=(c.h0??0)&&mhR<=(c.h1??99)),types=typeSel==='auto'?(fitH.length?fitH:P.cat):[catOf(typeSel)];
+ let best=null,close=null;
+ for(const c of types){let pu=-1,N=Math.max(1,Math.floor(.5*lx*A/(c.lm*P.set.llf)));for(let it=0;it<45&&N<4000;it++){
+  const nx=Math.max(1,Math.round(Math.sqrt(N*bw/bh))),ny=Math.max(1,Math.ceil(N/nx)),pos=[];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=bb[0]+(i+.5)*bw/nx,y=bb[1]+(j+.5)*bh/ny;if(inside(x,y))pos.push([x,y])}
+  if(pos.length){const E=base.slice();pos.forEach(p=>contrib({x:p[0],y:p[1],t:c.id,o:100},pts,E));let s=0,mn=1e9;const zsum=zs.map(()=>[0,0]);for(let q=0;q<pts.n;q++){s+=E[q];if(pts.m[q]&&E[q]<mn)mn=E[q];if(ZM[q])zs.forEach((z,k)=>{if(ZM[q]&1<<k){zsum[k][0]+=E[q];zsum[k][1]++}})}let avg=s/pts.n;if(mn>=1e9)mn=avg;const u=mn/avg;if(zs.length>1)zsum.forEach(a=>{if(a[1])avg=Math.min(avg,a[0]/a[1])});
+   const cand={c,pos,avg,u,cost:pos.length*(c.s+c.i),pw:pos.length*c.w};if(avg>=lx&&u>=uo){const sc=P.set.opt==='cost'?cand.cost+cand.pw*1e-4:cand.pw+cand.cost*1e-6;if(!best||sc<best.sc){cand.sc=sc;best=cand}break}
+   if(!close||Math.min(avg/lx,u/uo)>close.q+.01){cand.q=Math.min(avg/lx,u/uo);close=cand}
+   if(avg>=lx&&(u<=pu+.005||avg>3*lx))break;pu=u}
+  N=Math.max(N+1,Math.ceil(N*1.1))}}
+ const r=best||close;if(!r)return{ok:false,msg:name+': could not place fixtures.'};let out=100;if(best&&P.set.dim)out=Math.max(10,Math.min(100,Math.ceil(lx/r.avg*20)*5));
+ P.lights=keep.concat(r.pos.map(p=>({id:uid(),x:+p[0].toFixed(2),y:+p[1].toFixed(2),t:r.c.id,o:out})));
+ return{ok:!!best,zs,msg:best?name+': '+r.pos.length+' × '+r.c.w+' W':name+': target not met with '+r.c.w+' W even at '+r.pos.length+' fixtures. Try a stronger fixture, a lower mounting height or a lower uniformity.'}};
+const gridRoom=(o,nx,ny,t)=>{P.lights=P.lights.filter(L=>roomAt(L.x,L.y)!==o);for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)P.lights.push({id:uid(),x:+(o.x+(i+.5)*o.w/nx).toFixed(2),y:+(o.y+(j+.5)*o.h/ny).toFixed(2),t,o:100})};
+/* ---------- view ---------- */
+const cv=$('cv'),ctx=cv.getContext('2d'),fig=$('fig'),tip=$('tip');let V={s:4,ox:20,oy:20},DRAG=null,TMP=null;
+const STEP=[0,25,50,75,100,150,200,300,400,500,750,1000];
+const RC=['#0b1030','#13235a','#1c3c8a','#1f5fa8','#1b85a8','#22a38b','#6fbf5a','#c9d443','#f6c33b','#f7913a','#f25c3b','#fff1d6'];
+const hex=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];const RGB=RC.map(hex);
+const lvl=v=>{let k=0;while(k<STEP.length-1&&v>=STEP[k+1])k++;return k};
+$('ramp').style.background='linear-gradient(90deg,'+RC.map((c,k)=>c+' '+(k/RC.length*100)+'%,'+c+' '+((k+1)/RC.length*100)+'%').join(',')+')';
+$('ticks').innerHTML=STEP.map(v=>'<span>'+v+'</span>').join('');
+const w2s=(x,y)=>[V.ox+x*V.s,V.oy+y*V.s],s2w=(px,py)=>[(px-V.ox)/V.s,(py-V.oy)/V.s];
+const fit=()=>{const b=bounds()||[0,0,40,30],W=fig.clientWidth,H=fig.clientHeight,m=40;V.s=Math.min((W-2*m)/Math.max(1,b[2]-b[0]),(H-2*m)/Math.max(1,b[3]-b[1]));V.ox=m-b[0]*V.s+((W-2*m)-(b[2]-b[0])*V.s)/2;V.oy=m-b[1]*V.s+((H-2*m)-(b[3]-b[1])*V.s)/2;draw()};
+let HM=null;
+const heat=()=>{if(!GR){HM=null;return}const {nx,ny,E,pts}=GR,im=new ImageData(nx,ny);for(let q=0;q<nx*ny;q++){if(!pts.r[q])continue;const c=RGB[lvl(E[q])];im.data[q*4]=c[0];im.data[q*4+1]=c[1];im.data[q*4+2]=c[2];im.data[q*4+3]=235}const oc=document.createElement('canvas');oc.width=nx;oc.height=ny;oc.getContext('2d').putImageData(im,0,0);HM=oc};
+let TAGS=[];const tag=(t,x,y,bgc,fg,chk)=>{ctx.font='500 12px Geist,system-ui';const w=ctx.measureText(t).width+10;if(chk){const bx=[x-w/2-2,y-11,x+w/2+2,y+11];if(TAGS.some(a=>a[0]<bx[2]&&bx[0]<a[2]&&a[1]<bx[3]&&bx[1]<a[3]))return;TAGS.push(bx)}ctx.fillStyle=bgc;ctx.fillRect(x-w/2,y-9,w,18);ctx.fillStyle=fg;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y+.5);ctx.textBaseline='alphabetic'};
+const draw=()=>{const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(cv.width!==Math.round(r.width*dpr)||cv.height!==Math.round(r.height*dpr)){cv.width=r.width*dpr;cv.height=r.height*dpr}ctx.setTransform(dpr,0,0,dpr,0,0);
+ const W=r.width,H=r.height,cs=getComputedStyle(document.body),ink=cs.color,mute=cs.getPropertyValue('--mute').trim(),line=cs.getPropertyValue('--line').trim();ctx.clearRect(0,0,W,H);
+ if(BG&&BGI&&BGI.complete){const [x,y]=w2s(BG.x,BG.y);ctx.globalAlpha=BG.op;ctx.drawImage(BGI,x,y,BG.w*V.s,BG.w*V.s*BGI.naturalHeight/BGI.naturalWidth);ctx.globalAlpha=1}
+ if($('vG').checked){const [x0,y0]=s2w(0,0),[x1,y1]=s2w(W,H),st=V.s>=24?1:V.s*5>=24?5:V.s*10>=24?10:50;ctx.strokeStyle=line;ctx.globalAlpha=.55;ctx.lineWidth=.5;ctx.beginPath();for(let x=Math.floor(x0/st)*st;x<x1;x+=st){const p=V.ox+x*V.s;ctx.moveTo(p,0);ctx.lineTo(p,H)}for(let y=Math.floor(y0/st)*st;y<y1;y+=st){const p=V.oy+y*V.s;ctx.moveTo(0,p);ctx.lineTo(W,p)}ctx.stroke();ctx.globalAlpha=1}
+ if($('vH').checked&&HM&&GR){const [x,y]=w2s(GR.b[0],GR.b[1]);ctx.imageSmoothingEnabled=true;ctx.drawImage(HM,x,y,GR.nx*GR.cs*V.s,GR.ny*GR.cs*V.s)}
+ P.rooms.forEach(o=>{const [x,y]=w2s(o.x,o.y);ctx.strokeStyle=SEL===o?'#ff4f00':ink;ctx.lineWidth=SEL===o?3:o.walls?2:1.2;ctx.setLineDash(o.walls?[]:[7,4]);ctx.strokeRect(x,y,o.w*V.s,o.h*V.s);ctx.setLineDash([])});
+ P.zones.forEach(z=>{ctx.strokeStyle='#ff4f00';ctx.lineWidth=SEL===z?3:1.6;ctx.setLineDash([5,4]);ctx.beginPath();if(z.k==='c'){const [x,y]=w2s(z.x,z.y);ctx.arc(x,y,z.r*V.s,0,7)}else{const [x,y]=w2s(z.x,z.y);ctx.rect(x,y,z.w*V.s,z.h*V.s)}ctx.stroke();ctx.setLineDash([])});
+ const rr=Math.max(2.5,Math.min(7,V.s*.9));P.lights.forEach(L=>{const [x,y]=w2s(L.x,L.y);ctx.beginPath();ctx.arc(x,y,SEL===L?rr+2:rr,0,7);ctx.fillStyle=colOf(L.t);ctx.globalAlpha=.4+.6*L.o/100;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=SEL===L?'#ff4f00':'#000';ctx.lineWidth=SEL===L?2.5:1;ctx.stroke()});
+ const vc={ok:['#0b7a44','#fff'],dark:['#c2261a','#fff'],patchy:['#f0b54a','#111'],more:['#1d5fb8','#fff'],'':['#666','#fff']};
+ TAGS=[];if(RES)RES.forEach(s=>{let cx,cy;if(s.o.k==='c'){[cx,cy]=w2s(s.o.x,s.o.y);const rm=roomAt(s.o.x,s.o.y);cy+=(rm&&s.o.y>=rm.y+rm.h-.01?-1:1)*Math.min(s.o.r*V.s*.45,40);if(rm&&s.o.x<=rm.x+.01)cx+=Math.min(s.o.r*V.s*.45,60)}else{[cx,cy]=w2s(s.o.x+s.o.w/2,s.o.y+s.o.h/2)}
+  if(s.kind==='room'){const [x,y]=w2s(s.o.x,s.o.y);ctx.font='500 13px Geist,system-ui';ctx.textAlign='left';ctx.fillStyle=ink;if(s.o.w*V.s>60)ctx.fillText(s.o.n,x+4,y-6)}
+  if((s.kind==='room'?s.o.w:s.o.k==='c'?s.o.r*2:s.o.w)*V.s<70)return;const c=vc[s.v];tag((s.kind==='zone'?s.o.n+' · ':'')+Math.round(s.avg)+' lux · '+s.vt,cx,s.kind==='room'?cy+14:cy,c[0],c[1],true)});
+ if(TMP){ctx.strokeStyle='#ff4f00';ctx.lineWidth=2;ctx.setLineDash([4,3]);ctx.beginPath();if(TMP.k==='c'){const [x,y]=w2s(TMP.x,TMP.y);ctx.arc(x,y,TMP.r*V.s,0,7)}else{const [x,y]=w2s(TMP.x,TMP.y);ctx.rect(x,y,TMP.w*V.s,TMP.h*V.s)}ctx.stroke();ctx.setLineDash([]);const t=TMP.k==='c'?'r '+TMP.r.toFixed(1)+' m':TMP.w.toFixed(1)+' × '+TMP.h.toFixed(1)+' m';tag(t,...w2s(TMP.k==='c'?TMP.x:TMP.x+TMP.w/2,TMP.k==='c'?TMP.y:TMP.y+TMP.h/2),'#111','#fff')}
+ const hd=handle();if(hd){ctx.fillStyle='#ff4f00';ctx.fillRect(hd[0]-6,hd[1]-6,12,12)}
+ const bar=V.s*10>60?10:V.s*50>60?50:V.s*1>30?1:100;ctx.fillStyle=ink;ctx.fillRect(W-20-bar*V.s,H-18,bar*V.s,3);ctx.font='12px Geist,system-ui';ctx.textAlign='right';ctx.fillText(bar+' m',W-20,H-24)};
+const handle=()=>{if(!SEL||SEL.lm||SEL.t)return null;if(SEL.k==='c')return w2s(SEL.x+SEL.r,SEL.y);if(SEL.w!==undefined)return w2s(SEL.x+SEL.w,SEL.y+SEL.h);return null};
+const ro=new ResizeObserver(()=>draw());ro.observe(fig);
+/* ---------- interaction ---------- */
+const snap=v=>$('snap').checked?Math.round(v*2)/2:+v.toFixed(2);
+const hit=(px,py)=>{const [x,y]=s2w(px,py);let b=null,bd=9;P.lights.forEach(L=>{const [lx,ly]=w2s(L.x,L.y),d=Math.hypot(lx-px,ly-py);if(d<bd){bd=d;b=L}});if(b)return b;
+ let z=null;P.zones.forEach(k=>{if(inZ(k,x,y)){const a=k.k==='c'?Math.PI*k.r*k.r:k.w*k.h;if(!z||a<z.a)z={k,a}}});if(z)return z.k;
+ return roomAt(x,y)};
+const HINTS={sel:'Drag items to move them; drag the orange square to resize; drag empty space to pan; scroll to zoom.',room:'Drag to draw a room.',zr:'Drag to draw a zone that needs its own lux target.',zc:'Press at the zone centre (e.g. a door) and drag out the radius.',light:'Click to place a light of the chosen type.'};
+const setMode=m=>{MODE=m;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));$('hint').textContent=HINTS[m];cv.style.cursor=m==='sel'?'default':'crosshair'};
+cv.addEventListener('pointerdown',ev=>{cv.setPointerCapture(ev.pointerId);const r=cv.getBoundingClientRect(),px=ev.clientX-r.left,py=ev.clientY-r.top,[x,y]=s2w(px,py);
+ if(ev.button===1||MODE==='sel'){const hd=handle();if(ev.button!==1&&hd&&Math.abs(hd[0]-px)<10&&Math.abs(hd[1]-py)<10){commit();DRAG={k:'size',o:SEL};return}
+  const h=ev.button===1?null:hit(px,py);if(h){commit();SEL=h;DRAG={k:'move',o:h,dx:x-h.x,dy:y-h.y,moved:false};inspector()}else{SEL=null;inspector();DRAG={k:'pan',px,py,ox:V.ox,oy:V.oy}}draw();return}
+ if(MODE==='light'){commit();const L={id:uid(),x:snap(x),y:snap(y),t:$('curT').value,o:100};P.lights.push(L);SEL=L;inspector();changed();return}
+ DRAG={k:'new',x0:snap(x),y0:snap(y)};TMP=MODE==='zc'?{k:'c',x:snap(x),y:snap(y),r:0}:{k:'r',x:snap(x),y:snap(y),w:0,h:0}});
+cv.addEventListener('pointermove',ev=>{const r=cv.getBoundingClientRect(),px=ev.clientX-r.left,py=ev.clientY-r.top,[x,y]=s2w(px,py);
+ if(DRAG){if(DRAG.k==='pan'){V.ox=DRAG.ox+px-DRAG.px;V.oy=DRAG.oy+py-DRAG.py}else if(DRAG.k==='move'){DRAG.o.x=snap(x-DRAG.dx);DRAG.o.y=snap(y-DRAG.dy);DRAG.moved=true}else if(DRAG.k==='size'){const o=DRAG.o;if(o.k==='c')o.r=Math.max(.5,snap(Math.hypot(x-o.x,y-o.y)));else{o.w=Math.max(.5,snap(x-o.x));o.h=Math.max(.5,snap(y-o.y))}}
+  else if(DRAG.k==='new'){if(TMP.k==='c')TMP.r=snap(Math.hypot(x-DRAG.x0,y-DRAG.y0));else{const sx=snap(x),sy=snap(y);TMP.x=Math.min(sx,DRAG.x0);TMP.y=Math.min(sy,DRAG.y0);TMP.w=Math.abs(sx-DRAG.x0);TMP.h=Math.abs(sy-DRAG.y0)}}draw();tip.style.display='none';return}
+ if(!GR){tip.style.display='none';return}const i=Math.floor((x-GR.b[0])/GR.cs),j=Math.floor((y-GR.b[1])/GR.cs);if(i<0||j<0||i>=GR.nx||j>=GR.ny||!GR.pts.r[j*GR.nx+i]){tip.style.display='none';return}
+ tip.textContent=Math.round(GR.E[j*GR.nx+i])+' lux · '+GR.pts.r[j*GR.nx+i].n+' · '+x.toFixed(1)+', '+y.toFixed(1)+' m';tip.style.display='block';tip.style.left=Math.min(px+12,fig.clientWidth-tip.offsetWidth-4)+'px';tip.style.top=(py+14)+'px'});
+cv.addEventListener('pointerup',()=>{if(!DRAG)return;const d=DRAG;DRAG=null;
+ if(d.k==='new'){const t=TMP;TMP=null;if(t.k==='c'?t.r>=.5:t.w>=.5&&t.h>=.5){commit();let o;if(MODE==='room'){const n='Room '+(P.rooms.length+1);o=room(n,t.x,t.y,t.w,t.h,t.w*t.h>400?8:3,t.w*t.h>400?0:.75,t.w*t.h>400?150:300,.4,'Custom')}
+  else{const rm=roomAt(t.x,t.y);o=Object.assign({id:uid(),n:'Zone '+(P.zones.length+1),lx:rm?Math.round(rm.lx*2):300,uo:.4,task:'Custom'},t)}
+  (MODE==='room'?P.rooms:P.zones).push(o);SEL=o;inspector();changed()}else draw();return}
+ if(d.k==='move'&&!d.moved){HIST.pop();return}if(d.k==='pan')return;inspector();changed()});
+cv.addEventListener('pointerleave',()=>{tip.style.display='none'});
+const zoom=(f,px,py)=>{px??=fig.clientWidth/2;py??=fig.clientHeight/2;V.ox=px-(px-V.ox)*f;V.oy=py-(py-V.oy)*f;V.s*=f;draw()};
+cv.addEventListener('wheel',ev=>{ev.preventDefault();const r=cv.getBoundingClientRect();zoom(ev.deltaY<0?1.15:1/1.15,ev.clientX-r.left,ev.clientY-r.top)},{passive:false});
+$('zin').onclick=()=>zoom(1.25);$('zout').onclick=()=>zoom(.8);$('fitv').onclick=fit;
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+const delSel=()=>{if(!SEL)return;commit();if(SEL.t)P.lights=P.lights.filter(l=>l!==SEL);else if(SEL.k)P.zones=P.zones.filter(z=>z!==SEL);else{const o=SEL;P.lights=P.lights.filter(l=>roomAt(l.x,l.y)!==o);P.rooms=P.rooms.filter(r=>r!==o)}SEL=null;inspector();changed()};
+$('del').onclick=delSel;
+const restore=s=>{P=JSON.parse(s);SEL=null;inspector();changed(true)};
+$('undo').onclick=()=>{if(!HIST.length)return;FUT.push(JSON.stringify(P));restore(HIST.pop())};$('redo').onclick=()=>{if(!FUT.length)return;HIST.push(JSON.stringify(P));restore(FUT.pop())};
+document.addEventListener('keydown',ev=>{if(/INPUT|SELECT|TEXTAREA/.test(ev.target.tagName))return;const k=ev.key.toLowerCase();
+ if((ev.ctrlKey||ev.metaKey)&&k==='z'){ev.preventDefault();$(ev.shiftKey?'redo':'undo').click()}else if((ev.ctrlKey||ev.metaKey)&&k==='y'){ev.preventDefault();$('redo').click()}
+ else if(k==='delete'||k==='backspace'){delSel()}else if(!ev.ctrlKey&&!ev.metaKey){const m={v:'sel',r:'room',z:'zr',c:'zc',l:'light'}[k];if(m)setMode(m);if(k==='escape'){SEL=null;inspector();draw()}}});
+/* ---------- panels ---------- */
+const taskOpts=sel=>TASKS.map(t=>'<option'+(t[0]===sel?' selected':'')+'>'+esc(t[0])+(t[1]?' · '+t[1]+' lux':'')+'</option>').join('');
+const typeOpts=(sel,auto)=>(auto?'<option value="auto">Auto, cheapest</option>':'')+P.cat.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===sel?' selected':'')+'>'+esc(c.n)+'</option>').join('');
+let MSG='';
+const fld=(lab,f,v,type='number',cls='')=>'<label class="'+cls+'">'+lab+'<input data-f="'+f+'" type="'+type+'" value="'+esc(v)+'" step="any"></label>';
+const inspector=()=>{const el=$('t-ins'),o=SEL;if(!o){el.innerHTML='<h2>Nothing selected</h2><p class="note" style="margin:0">Click a room, zone or light on the plan, or draw one with the toolbar. '+(P.rooms.length?'':'Start under Add by size or Project.')+'</p>'+(MSG?'<div class="flag">'+esc(MSG)+'</div>':'');return}
+ let h='';if(o.t){h='<h2>Light</h2><div class="f"><label class="w2">Type<select data-f="t">'+typeOpts(o.t)+'</select></label>'+fld('X (m)','x',o.x)+fld('Y (m)','y',o.y)+fld('Output %','o',o.o)+'</div>';
+  const c=catOf(o.t);h+='<p class="note">'+c.w+' W at '+o.o+'% · '+Math.round(c.lm*o.o/100).toLocaleString()+' lm · mounted at '+hOf(roomAt(o.x,o.y)).toFixed(1)+' m above the work plane</p><div class="row"><button class="btn g" id="dup">Duplicate</button></div>'}
+ else{const isR=!o.k,s=RES&&RES.find(r=>r.o===o);h='<h2>'+(isR?'Room':'Zone')+'</h2><div class="f">'+fld('Name','n',o.n,'text','w2')+'<label class="w2">Use (sets target)<select data-f="task">'+taskOpts(o.task)+'</select></label>'+fld('Target lux','lx',o.lx)+fld('Min uniformity','uo',o.uo)+fld(isR||o.k==='r'?'Left X (m)':'Centre X (m)','x',o.x)+fld(isR||o.k==='r'?'Top Y (m)':'Centre Y (m)','y',o.y)+(o.k==='c'?fld('Radius (m)','r',o.r):fld('Width X (m)','w',o.w)+fld('Length Y (m)','h',o.h))+(isR?fld('Mounting height (m)','mh',o.mh)+fld('Work plane (m)','wp',o.wp)+'<label class="chk w2"><input type="checkbox" data-f="walls"'+(o.walls?' checked':'')+'>Walls block light to neighbouring rooms</label>':'')+'</div>';
+  if(s)h+='<p class="note">Now: '+Math.round(s.avg)+' lux average, '+Math.round(s.mn)+' min, Uo '+s.u.toFixed(2)+' · <span class="v '+s.v+'">'+s.vt+'</span></p>';
+  h+='<h3>Auto layout</h3><div class="row" style="margin-top:0"><select id="aTy" style="flex:1">'+typeOpts($('autoT').value,true)+'</select><button class="btn" id="aRun">Auto layout</button></div>';
+  if(isR)h+='<h3>Manual grid</h3><div class="row" style="margin-top:0"><input type="number" id="gX" value="'+Math.max(1,Math.round(o.w/5))+'" style="width:4.5em" aria-label="Columns"> × <input type="number" id="gY" value="'+Math.max(1,Math.round(o.h/5))+'" style="width:4.5em" aria-label="Rows"><button class="btn g" id="gGo">Place grid</button></div><p class="note">Replaces this room\'s lights with columns × rows of the toolbar type.</p>';
+  h+='<div class="row"><button class="btn d" id="clrL">Remove lights here</button></div>'}
+ if(MSG)h+='<div class="flag">'+esc(MSG)+'</div>';el.innerHTML=h;
+ el.querySelectorAll('[data-f]').forEach(i=>i.onchange=()=>{commit();const f=i.dataset.f;let v=i.type==='checkbox'?i.checked:i.value;
+  if(f==='task'){const t=TASKS.find(t=>v.startsWith(t[0]));o.task=t[0];if(t[1]){o.lx=t[1];o.uo=t[2]}}else if(f==='n'||f==='t')o[f]=v;else if(f==='walls')o.walls=v;else{v=parseFloat(v);if(!isFinite(v))return;if(f==='o')v=Math.min(100,Math.max(0,v));if(['w','h','r','mh'].includes(f))v=Math.max(.1,v);o[f]=v;if(f==='lx'||f==='uo')o.task='Custom'}MSG='';inspector();changed()});
+ const b=id=>el.querySelector('#'+id);
+ if(b('dup'))b('dup').onclick=()=>{commit();const L=Object.assign({},o,{id:uid(),x:o.x+1,y:o.y+1});P.lights.push(L);SEL=L;inspector();changed()};
+ if(b('aRun'))b('aRun').onclick=()=>{commit();const r=autoArea(o,!o.k,b('aTy').value);MSG=r.msg;inspector();changed()};
+ if(b('gGo'))b('gGo').onclick=()=>{commit();gridRoom(o,Math.max(1,+b('gX').value|0),Math.max(1,+b('gY').value|0),$('curT').value);MSG='';inspector();changed()};
+ if(b('clrL'))b('clrL').onclick=()=>{commit();P.lights=P.lights.filter(L=>{const r=roomAt(L.x,L.y);return o.k?!(r&&inZ(o,L.x,L.y)):r!==o});inspector();changed()}};
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));['ins','add','cat','prj'].forEach(t=>$('t-'+t).hidden=t!==b.dataset.t)});
+$('aT').innerHTML=taskOpts('Office, writing and computer work');
+$('aGo').onclick=()=>{const t=TASKS.find(t=>$('aT').value.startsWith(t[0]));const w=+$('aW').value,h=+$('aL').value;if(!(w>0&&h>0))return;commit();const o=room($('aN').value||'Room',+$('aX').value||0,+$('aY').value||0,w,h,+$('aH').value||3,+$('aP').value||0,t[1]||300,t[2]||.4,t[0]);P.rooms.push(o);SEL=o;
+ $('aX').value=o.x+o.w;changed();fit();document.querySelector('#tabs [data-t=ins]').click();inspector()};
+const catUI=()=>{$('catB').innerHTML=P.cat.map((c,k)=>'<tr><td><span class="sw" style="background:'+COLS[k%COLS.length]+'"></span> <input class="nm" data-k="'+k+'" data-f="n" value="'+esc(c.n)+'" aria-label="Name"></td>'+['w','lm','b','s','i','h0','h1'].map(f=>'<td><input class="n" type="number" step="any" data-k="'+k+'" data-f="'+f+'" value="'+(c[f]??'')+'"></td>').join('')+'<td><button class="tb" data-x="'+k+'" aria-label="Remove fixture type">×</button></td></tr>').join('');
+ $('catB').querySelectorAll('input').forEach(i=>i.onchange=()=>{commit();const c=P.cat[+i.dataset.k],f=i.dataset.f;if(f==='n')c.n=i.value;else{const v=parseFloat(i.value);if(v>0)c[f]=v}typesUI();changed()});
+ $('catB').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{const c=P.cat[+b.dataset.x];if(P.cat.length<2)return;if(P.lights.some(l=>l.t===c.id)){$('cpm').textContent='';b.textContent='in use';return}commit();P.cat.splice(+b.dataset.x,1);typesUI();catUI();changed()})};
+const typesUI=()=>{const v=$('curT').value;$('curT').innerHTML=P.cat.map(c=>'<option value="'+esc(c.id)+'">'+c.w+' W · '+esc(c.n.split(',')[0].replace(/LED /,''))+'</option>').join('');if(P.cat.some(c=>c.id===v))$('curT').value=v;const a=$('autoT').value||'auto';$('autoT').innerHTML='<option value="auto">Auto layout: cheapest fixture</option>'+P.cat.map(c=>'<option value="'+esc(c.id)+'">Auto layout: '+c.w+' W '+esc(c.n.split(',')[0].replace(/LED /,''))+'</option>').join('');$('autoT').value=P.cat.some(c=>c.id===a)?a:'auto'};
+$('catAdd').onclick=()=>{commit();P.cat.push({id:uid(),n:'Custom fixture',w:50,lm:6000,b:100,s:30,i:8,h0:2.4,h1:8});catUI();typesUI();changed()};
+const setUI=()=>{$('pname').value=P.name;$('sL').value=P.set.llf;$('sO').value=P.set.opt;$('sHr').value=P.set.hrs;$('sD').value=P.set.days;$('sT').value=P.set.tar;$('sDim').checked=P.set.dim;if(BG){$('bgW').value=BG.w;$('bgO').value=BG.op;$('bgX').value=BG.x;$('bgY').value=BG.y}};
+[['sL','llf'],['sHr','hrs'],['sD','days'],['sT','tar']].forEach(([id,k])=>$(id).onchange=()=>{const v=parseFloat($(id).value);if(v>0){commit();P.set[k]=v;changed()}});
+$('sO').onchange=()=>{P.set.opt=$('sO').value;save()};$('sDim').onchange=()=>{P.set.dim=$('sDim').checked;save()};$('pname').onchange=()=>{P.name=$('pname').value;save()};
+$('bgF').onchange=()=>{const f=$('bgF').files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{const b=bounds();BG={src:rd.result,x:b?b[0]:0,y:b?b[1]:0,w:b?b[2]-b[0]:100,op:.5};BGI=new Image();BGI.onload=()=>{setUI();save();if(!b)fit();else draw()};BGI.src=BG.src};rd.readAsDataURL(f)};
+[['bgW','w'],['bgO','op'],['bgX','x'],['bgY','y']].forEach(([id,k])=>$(id).onchange=()=>{if(!BG)return;const v=parseFloat($(id).value);if(isFinite(v)){BG[k]=v;save();draw()}});
+$('bgRm').onclick=()=>{BG=null;BGI=null;save();draw()};
+$('loadP').onclick=()=>{commit();P=presets[$('preset').value]();const a=P.auto;delete P.auto;SEL=null;MSG='';compute();if(a)autoAllRun();typesUI();catUI();setUI();changed(true);fit();inspector()};
+$('exp').onclick=async()=>{const s=JSON.stringify(P);$('io').value=s;try{await navigator.clipboard.writeText(s);$('iom').textContent='Copied. Paste it into a note or message to keep it.'}catch(e){$('iom').textContent='Select the text in the box and copy it.'}};
+$('imp').onclick=()=>{try{const s=JSON.parse($('io').value);if(!Array.isArray(s.rooms)||!Array.isArray(s.lights)||!Array.isArray(s.cat))throw 0;commit();P={name:String(s.name||'Imported'),rooms:s.rooms,zones:s.zones||[],lights:s.lights,cat:s.cat,set:Object.assign(SET(),s.set||{})};SEL=null;typesUI();catUI();setUI();changed(true);fit();$('iom').textContent='Project loaded.'}catch(e){$('iom').textContent='That text is not a project from this tool.'}};
+const autoAllRun=()=>{const msgs=[];[...P.rooms].sort((a,b)=>b.w*b.h-a.w*a.h).forEach(r=>{const x=autoArea(r,true,$('autoT').value||'auto');if(!x.ok)msgs.push(x.msg)});const done=new Set();[...P.zones].sort((a,b)=>a.lx-b.lx).forEach(z=>{if(done.has(z))return;const x=autoArea(z,false,$('autoT').value||'auto');(x.zs||[z]).forEach(k=>done.add(k));if(!x.ok)msgs.push(x.msg)});MSG=msgs.join(' ')};
+$('autoAll').onclick=()=>{if(!P.rooms.length)return;commit();autoAllRun();SEL=null;inspector();changed()};
+/* ---------- results ---------- */
+const money=v=>'$'+Math.round(v).toLocaleString('en-US');
+const results=()=>{const by=P.cat.map(c=>({c,n:0,kw:0,run:0}));P.lights.forEach(L=>{const k=P.cat.findIndex(c=>c.id===L.t);if(k<0)return;by[k].n++;by[k].kw+=by[k].c.w/1000;by[k].run+=by[k].c.w*L.o/1e5});
+ const n=by.reduce((a,b)=>a+b.n,0),kw=by.reduce((a,b)=>a+b.kw,0),run=by.reduce((a,b)=>a+b.run,0),cost=by.reduce((a,b)=>a+b.n*(b.c.s+b.c.i),0),yr=run*P.set.hrs*P.set.days*P.set.tar;
+ const bad=RES?RES.filter(s=>s.v&&s.v!=='ok').length:0;
+ $('kpis').innerHTML=[['Fixtures',n.toLocaleString()],['Connected load',kw.toFixed(1)+' kW'],['Supply + install',money(cost)],['Energy per year',money(yr)],['Areas to fix',RES?bad+' of '+RES.length:'–']].map(k=>'<div class="kpi"><span>'+k[0]+'</span><b>'+k[1]+'</b></div>').join('');
+ $('rt').innerHTML='<tr><th>Room or zone</th><th>Area m²</th><th>Target</th><th>Avg</th><th>Min</th><th>Uo</th><th>Verdict</th></tr>'+(RES||[]).map(s=>'<tr><td>'+(s.kind==='zone'?'↳ ':'')+esc(s.o.n)+'</td><td>'+Math.round(s.area).toLocaleString()+'</td><td>'+s.o.lx+' / '+(+s.o.uo).toFixed(2)+'</td><td>'+Math.round(s.avg)+'</td><td>'+Math.round(s.mn)+'</td><td>'+s.u.toFixed(2)+'</td><td><span class="v '+s.v+'">'+s.vt+'</span></td></tr>').join('')+(RES?'':'<tr><td colspan="7">Draw or add a room to start.</td></tr>');
+ $('bt').innerHTML='<tr><th>Fixture</th><th>Qty</th><th>kW</th><th>Cost</th></tr>'+by.filter(b=>b.n).map(b=>'<tr><td><span class="sw" style="background:'+colOf(b.c.id)+'"></span> '+esc(b.c.n)+'</td><td>'+b.n+'</td><td>'+b.kw.toFixed(1)+'</td><td>'+money(b.n*(b.c.s+b.c.i))+'</td></tr>').join('')+'<tr class="tot"><td>Total</td><td>'+n+'</td><td>'+kw.toFixed(1)+'</td><td>'+money(cost)+'</td></tr>';
+ $('cpB').onclick=async()=>{const t='Description\tUnit\tQty\tSupply rate\tInstall rate\tAmount\n'+by.filter(b=>b.n).map(b=>b.c.n+'\tset\t'+b.n+'\t'+b.c.s.toFixed(2)+'\t'+b.c.i.toFixed(2)+'\t'+(b.n*(b.c.s+b.c.i)).toFixed(2)).join('\n');try{await navigator.clipboard.writeText(t);$('cpm').textContent='Copied. Paste into Excel.'}catch(e){$('cpm').textContent='Copy was blocked by the browser.'}}};
+let tm=null;
+const changed=(now)=>{draw();clearTimeout(tm);const run=()=>{compute();heat();results();draw();if(SEL&&!SEL.t)inspector();save()};if(now)run();else tm=setTimeout(run,30)};
+['vH','vG'].forEach(k=>$(k).onchange=draw);
+/* ---------- boot ---------- */
+if(!load()){P=presets.svp()}
+try{const b=JSON.parse(localStorage.getItem('lightDesignerBg')||'null');if(b&&b.src){BG=b;BGI=new Image();BGI.onload=draw;BGI.src=b.src}}catch(e){}
+typesUI();catUI();setUI();setMode('sel');inspector();compute();heat();results();requestAnimationFrame(fit);
+}
+</script>
+</body>
+</html>
